@@ -1,0 +1,25 @@
+# Environment & secrets
+.env
+*.tfvars.local
+*.pem
+*.key
+
+# Build & test artifacts
+app/coverage.out
+app/server
+*.log
+health_log.txt*
+
+# Terraform state & cache
+.terraform/
+*.tfstate
+*.tfstate.*
+.terraform.lock.hcl
+crash.log
+override.tf
+override.tf.json
+
+# OS / IDE
+.DS_Store
+.vscode/
+.idea/

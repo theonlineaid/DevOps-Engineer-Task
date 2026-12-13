@@ -1,0 +1,72 @@
+// =============================================================================
+// Grafana Alloy Configuration
+// Discovers all Docker containers via the Docker socket, tails their stdout/stderr,
+// parses structured JSON logs from devops-task-app, and ships them to Loki.
+//
+// Cardinality Design:
+//   - Promoted to Loki labels (low cardinality): container, level, path, env
+//   - Kept in log line / structured metadata (high cardinality): remote_addr, duration_ms
+// =============================================================================
+
+// 1. Discover running Docker containers
+discovery.docker "containers" {
+  host = "unix:///var/run/docker.sock"
+}
+
+// 2. Relabel discovered containers to extract clean container name
+discovery.relabel "containers" {
+  targets = discovery.docker.containers.targets
+
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex         = "/(.*)"
+    target_label  = "container"
+  }
+}
+
+// 3. Collect logs from all discovered containers
+loki.source.docker "containers" {
+  host       = "unix:///var/run/docker.sock"
+  targets    = discovery.relabel.containers.output
+  forward_to = [loki.process.parse_json.receiver]
+}
+
+// 4. Parse structured JSON logs and promote low-cardinality fields as labels
+loki.process "parse_json" {
+  // Only attempt JSON parsing on lines that look like JSON objects
+  stage.match {
+    selector = "{container=\"devops-task-app\"}"
+
+    stage.json {
+      expressions = {
+        level = "level",
+        path  = "path",
+        env   = "env",
+      }
+    }
+
+    // Normalize log level to lowercase for consistent filtering
+    stage.template {
+      source   = "level"
+      template = "{{ ToLower .Value }}"
+    }
+
+    // Promote ONLY bounded, low-cardinality fields to Loki stream labels
+    stage.labels {
+      values = {
+        level = "",
+        path  = "",
+        env   = "",
+      }
+    }
+  }
+
+  forward_to = [loki.write.local_loki.receiver]
+}
+
+// 5. Ship processed logs to Loki
+loki.write "local_loki" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}

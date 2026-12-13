@@ -1,0 +1,79 @@
+# =============================================================================
+# Prometheus Alerting Rules
+# Each rule includes an explicit threshold and `for` duration to avoid flapping.
+# =============================================================================
+groups:
+  - name: devops_task_alerts
+    rules:
+      # 1. Application Instance Down
+      # Triggers if Prometheus cannot scrape /metrics for 1 minute (4 consecutive scrapes).
+      - alert: AppInstanceDown
+        expr: up{job="devops-task-app"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Application instance {{ $labels.instance }} is down"
+          description: "Prometheus has failed to scrape devops-task-app for more than 1 minute."
+
+      # 2. High HTTP Error Rate (> 5% of requests returning 4xx/5xx)
+      # `for: 2m` prevents paging on a single transient client 404 or restart blip.
+      - alert: HighErrorRate
+        expr: |
+          (
+            sum(rate(http_errors_total[5m]))
+            /
+            clamp_min(sum(rate(http_requests_total[5m])), 0.001)
+          ) > 0.05
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "High HTTP error rate detected (> 5%)"
+          description: "More than 5% of HTTP requests have returned 4xx/5xx over the last 5 minutes (current: {{ $value | humanizePercentage }})."
+
+      # 3. Host Disk Usage Above 80%
+      # `for: 5m` avoids alerting on brief temporary file writes during builds.
+      - alert: HostDiskUsageHigh
+        expr: |
+          (
+            1 - (
+              node_filesystem_avail_bytes{fstype!~"tmpfs|fuse.lxcfs|squashfs|vfat"}
+              /
+              node_filesystem_size_bytes{fstype!~"tmpfs|fuse.lxcfs|squashfs|vfat"}
+            )
+          ) * 100 > 80
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Host disk usage above 80% on {{ $labels.mountpoint }}"
+          description: "Filesystem {{ $labels.mountpoint }} on {{ $labels.instance }} is {{ printf \"%.1f\" $value }}% full."
+
+      # 4. Container Memory Near Configured Limit (> 85%)
+      # `for: 3m` catches sustained memory leaks before the Linux OOM killer intervenes.
+      - alert: ContainerMemoryNearLimit
+        expr: |
+          (
+            container_memory_working_set_bytes{name!=""}
+            /
+            container_spec_memory_limit_bytes{name!=""}
+          ) > 0.85
+          and container_spec_memory_limit_bytes{name!=""} > 0
+        for: 3m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Container {{ $labels.name }} memory usage is near its limit"
+          description: "Container {{ $labels.name }} is using {{ $value | humanizePercentage }} of its configured memory limit."
+
+      # 5. High P95 Request Latency (> 500ms)
+      - alert: HighRequestLatencyP95
+        expr: |
+          histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket[5m])) by (le)) > 0.5
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "P95 HTTP request latency exceeds 500ms"
+          description: "The 95th percentile request latency has been above 500ms for 2 minutes (current: {{ printf \"%.3f\" $value }}s)."

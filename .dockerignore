@@ -1,0 +1,15 @@
+# Exclude non-application files from Docker build context
+# to keep builds fast and prevent leaking secrets or IaC files.
+.git
+.github
+.gitignore
+.env
+.env.*
+README.md
+*.md
+terraform/
+k8s/
+monitoring/
+scripts/
+docker-compose*.yml
+app/coverage.out

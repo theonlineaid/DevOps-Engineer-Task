@@ -1,0 +1,47 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        APP_VERSION: ${APP_VERSION:-1.0.0}
+    image: devops-task-api:${APP_VERSION:-1.0.0}
+    container_name: devops-task-app
+    ports:
+      - "8080:8080"
+    environment:
+      PORT: ${PORT:-8080}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      ENVIRONMENT: ${ENVIRONMENT:-local}
+      APP_VERSION: ${APP_VERSION:-1.0.0}
+    # Security hardening: read-only rootfs and drop all Linux capabilities
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    # Restart policy for resilience
+    restart: unless-stopped
+    # Health check using the binary's built-in -healthcheck flag
+    healthcheck:
+      test: ["CMD", "/app/server", "-healthcheck"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+    # Resource limits to prevent noisy-neighbor / OOM issues
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 128M
+        reservations:
+          cpus: "0.10"
+          memory: 32M
+    networks:
+      - monitoring_internal
+
+networks:
+  monitoring_internal:
+    name: devops_monitoring_internal
+    driver: bridge

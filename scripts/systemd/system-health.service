@@ -1,0 +1,12 @@
+[Unit]
+Description=Run System Health Check Script
+After=network.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/system_health.sh --cpu 90 --mem 85 --disk 80 --log-file /var/log/system_health/health_log.txt
+# Exit codes 1 (warning) and 2 (critical) are expected health states, not unit failures
+SuccessExitStatus=0 1 2
+
+[Install]
+WantedBy=multi-user.target
